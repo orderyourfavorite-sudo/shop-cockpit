@@ -53,6 +53,10 @@ header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18p
 .mini span{display:block;font-size:12px;color:var(--leise);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
 .mini b{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 .mini small{color:var(--leiser);font-size:12px;margin-left:6px}
+.vgl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--leiser)}
+.eigen{display:inline-flex;align-items:center;gap:6px;background:var(--bg2);border:1px solid var(--rand);border-radius:12px;padding:4px 8px}
+.eigen input{background:var(--karte2);border:1px solid var(--rand);border-radius:8px;color:var(--text);font:600 13px Inter,sans-serif;padding:6px 8px;color-scheme:dark}
+.eigen[hidden]{display:none}
 .reihe2{grid-template-columns:1.25fr 2fr}
 .reihe3{grid-template-columns:repeat(4,1fr)}
 .reihe4{grid-template-columns:1fr 1fr 1.2fr}
@@ -117,6 +121,10 @@ td .titel{max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellip
 @media (max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}.reihe2,.reihe4,.reihe5{grid-template-columns:1fr}.reihe3{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:640px){.kpis2{grid-template-columns:1fr 1fr}.wrap{padding:14px 16px 30px}.kpis{grid-template-columns:1fr 1fr}.reihe3{grid-template-columns:1fr 1fr}.kpi .wert{font-size:26px}.top .zahlen b{font-size:18px}header .spacer{display:none}
   .liste{max-height:none}
+  .schalter{flex-wrap:wrap;max-width:100%}
+  .schalter button{padding:8px 10px}
+  .eigen{flex-wrap:wrap;max-width:100%}
+  .eigen input{min-width:0}
   .eintrag .t,.eintrag .s{white-space:normal;overflow:visible}
   .eintrag .t{font-size:13.5px;line-height:1.3}
   #topVideos tr:first-child{display:none}
@@ -147,8 +155,9 @@ td .titel{max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellip
     <div class="logo"><div class="punkt">€</div><div><h1>Shop-Cockpit <span class="live"><i></i>LIVE</span></h1><small id="stand">lädt …</small></div></div>
     <div class="spacer"></div>
     <div class="schalter" id="zeitraum">
-      <button data-z="heute">Heute</button><button data-z="gestern">Gestern</button><button data-z="7">7 Tage</button><button data-z="30">30 Tage</button>
+      <button data-z="heute">Heute</button><button data-z="gestern">Gestern</button><button data-z="7">7 Tage</button><button data-z="30">30 Tage</button><button data-z="eigen">Eigener</button>
     </div>
+    <div class="eigen" id="eigenBox" hidden><input type="date" id="von" aria-label="Von"><span>bis</span><input type="date" id="bis" aria-label="Bis"></div>
     <div class="schalter" id="konto">
       <button data-k="alle">Beide</button><button data-k="alessandra">Alessandra</button><button data-k="thomas">Thomas</button>
     </div>
@@ -204,6 +213,13 @@ function bereich(z){
   const heute = iso(h); const g = new Date(h); g.setDate(g.getDate()-1);
   if(z==='heute') return {von:heute,bis:heute,tage:1,name:'Heute'};
   if(z==='gestern') return {von:iso(g),bis:iso(g),tage:1,name:'Gestern'};
+  if(z==='eigen'){
+    const s7 = new Date(h); s7.setDate(s7.getDate()-6);
+    let von = lies('von', iso(s7)), bis = lies('bis', heute);
+    if(von>bis) [von,bis] = [bis,von];
+    const tage = Math.round((new Date(bis+'T12:00') - new Date(von+'T12:00'))/864e5)+1;
+    return {von, bis, tage, name:`${tagKurz(von)} – ${tagKurz(bis)}`};
+  }
   const n = +z; const v = new Date(h); v.setDate(v.getDate()-n+1);
   return {von:iso(v),bis:heute,tage:n,name:`Letzte ${n} Tage`};
 }
@@ -261,6 +277,14 @@ function veraenderung(jetzt, vorher){
   const p = (jetzt-vorher)/Math.abs(vorher)*100;
   return `<span class="pill ${p>=0?'plus':'minus'}">${p>=0?'▲':'▼'} ${Math.abs(p).toLocaleString('de-DE',{maximumFractionDigits:0})} %</span>`;
 }
+function vorlaeufig(b, tw){
+  for(const [d,ks] of Object.entries(tw)){ if(!inB(d,b)) continue; for(const [k,w] of Object.entries(ks)){ if(kontoOk(k)&&w.schaetz) return true; } }
+  return false;
+}
+function vgl(v, vv, fmt){
+  if(vv==null) return '<div class="vgl">vorher: keine Daten</div>';
+  return `<div class="vgl">${veraenderung(v,vv)}<span>vorher ${fmt(vv)}</span></div>`;
+}
 function proKonto(b, feld, tw){
   if(kt!=='alle') return '';
   return `<span class="konto-split">${KONTEN.map(k=>{let s=null; for(const [d,ks] of Object.entries(tw)){ if(inB(d,b)&&ks[k]&&ks[k][feld]!=null) s=(s||0)+ks[k][feld]; }
@@ -281,21 +305,25 @@ function kpis(b, tw){
   // Provision: wie viele Umsatz-Tage haben schon eine Provision?
   let mitU=0, mitP=0; for(const [d,ks] of Object.entries(tw)){ if(!inB(d,b)) continue; for(const [k,w] of Object.entries(ks)){ if(kontoOk(k)&&w.gmv){ mitU++; if(w.provision!=null) mitP++; } } }
   if(mitU && mitP<mitU) html = html.replace('<h3>Provision</h3>', `<h3>Provision</h3><div class="stand" style="position:absolute;top:18px;right:20px">erfasst ${mitP}/${mitU} Tage</div>`);
-  const f = followerZuwachs(b), fv = followerZuwachs(vb);
-  html += `<div class="karte kpi"><div class="glow" style="background:var(--lila)"></div><h3>Neue Follower</h3><div class="wert">${f==null?'–':(f>=0?'+':'')+zahl(f)}</div>
-    <div class="unter">${veraenderung(f,fv)}${fv!=null?`<span>vorher ${zahl(fv)}</span>`:''}</div></div>`;
+  const f = followerZuwachs(b), fv = followerZuwachs(vb), fvl = vorlaeufig(b,tw);
+  html += `<div class="karte kpi"><div class="glow" style="background:var(--lila)"></div><h3>Neue Follower</h3><div class="wert">${fvl&&f!=null?'≈ ':''}${f==null?'–':(f>=0?'+':'')+zahl(f)}</div>
+    <div class="unter">${veraenderung(f,fv)}${fv!=null?`<span>vorher ${zahl(fv)}</span>`:''}</div>${fvl?'<div class="unter">vorläufig – TikTok-Tageswert kommt nach 1–2 Tagen</div>':''}</div>`;
   document.getElementById('kpis').innerHTML = html;
 }
 function kpis2(b, tw){
-  const v = D.videos.filter(x=>kontoOk(x.konto) && inB(x.datum,b) && !x.geplant);
-  const kl = kennzahl(b,'klicks',tw), sk = kennzahl(b,'gmv',tw);
+  const vb = vorBereich(b);
+  const quote = (bb)=>{ const kl=kennzahl(bb,'klicks',tw), a=kennzahl(bb,'artikel',tw); return kl&&a!=null ? a/kl*100 : null; };
+  const q = quote(b), qv = quote(vb);
   const m = [
-    {i:'👆',t:'Produktklicks',w:kl,f:'#25d0e0',z:kl&&kennzahl(b,'artikel',tw)?`${(kennzahl(b,'artikel',tw)/kl*100).toLocaleString('de-DE',{maximumFractionDigits:1})} % kaufen`:''},
-    {i:'❤️',t:'Likes',w:kennzahl(b,'likes',tw),f:'#ff5fa2',z:'ganzes Konto'},
-    {i:'💬',t:'Kommentare',w:kennzahl(b,'kommentare',tw),f:'#a78bfa',z:''},
-    {i:'↗️',t:'Shares',w:kennzahl(b,'shares',tw),f:'#f5c451',z:`${zahl(kennzahl(b,'profilaufrufe',tw))} Profilaufrufe`},
+    {i:'👆',t:'Produktklicks',f:'klicks',farbe:'#25d0e0',z:q!=null?`${pct(q)} kaufen${qv!=null?` (vorher ${pct(qv)})`:''}`:''},
+    {i:'❤️',t:'Likes',f:'likes',farbe:'#ff5fa2',z:'ganzes Konto'},
+    {i:'💬',t:'Kommentare',f:'kommentare',farbe:'#a78bfa',z:''},
+    {i:'↗️',t:'Shares',f:'shares',farbe:'#f5c451',z:`${zahl(kennzahl(b,'profilaufrufe',tw))} Profilaufrufe`},
   ];
-  document.getElementById('kpis2').innerHTML = m.map(x=>`<div class="karte mini"><div class="ico" style="background:${x.f}22">${x.i}</div><div><span>${x.t}</span><b>${zahl(x.w)}</b><small>${x.z}</small></div></div>`).join('');
+  const vl = vorlaeufig(b,tw);
+  document.getElementById('kpis2').innerHTML = m.map(x=>{ const w=kennzahl(b,x.f,tw), wv=kennzahl(vb,x.f,tw);
+    const ca = vl && x.f!=='klicks';
+    return `<div class="karte mini"><div class="ico" style="background:${x.farbe}22">${x.i}</div><div><span>${x.t}</span><b>${ca&&w!=null?'≈ ':''}${zahl(w)}</b><small>${x.z}</small>${vgl(w,wv,zahl)}${ca?'<div class="vgl">vorläufig – TikTok-Tageswert kommt nach 1–2 Tagen</div>':''}</div></div>`; }).join('');
 }
 function topTag(tw){
   let best=null;
@@ -329,20 +357,27 @@ function tageChart(b, tw){
     scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:v=>v+' €'}},y2:{position:'right',grid:{display:false},ticks:{callback:v=>v>=1000?(v/1000)+'k':v}}},
     plugins:{tooltip:{callbacks:{label:c=>c.dataset.label+': '+(c.dataset.yAxisID==='y'?eur(c.raw):zahl(c.raw))}}}}});
 }
-function kennzahlen(b){
+function videoWerte(b){
   const v = D.videos.filter(x=>kontoOk(x.konto) && inB(x.datum,b) && !x.geplant);
   const mitW = v.filter(x=>x.wiedergabe_s!=null && x.views);
   const gew = (f) => { let s=0,n=0; for(const x of mitW){ if(x[f]!=null){s+=x[f]*x.views;n+=x.views} } return n?s/n:null; };
   const views = summe(v,x=>x.views)||0;
   const inter = views ? (summe(v,x=>(x.likes||0)+(x.kommentare||0)+(x.shares||0))||0)/views*100 : null;
+  return {watch:gew('wiedergabe_s'), abschluss:gew('ganz_pct'), inter, anzahl:v.length, views, mitW:mitW.length};
+}
+function kennzahlen(b){
+  const w = videoWerte(b), wv = videoWerte(vorBereich(b));
+  const sek = x=>x==null?'–':x.toLocaleString('de-DE',{maximumFractionDigits:1})+' s';
   const k = [
-    {t:'Ø Watchtime', w:gew('wiedergabe_s'), fmt:x=>x==null?'–':x.toLocaleString('de-DE',{maximumFractionDigits:1})+' s', max:15, farbe:'var(--blau)', u:'pro Aufruf'},
-    {t:'Abschlussrate', w:gew('ganz_pct'), fmt:pct, max:30, farbe:'var(--gruen)', u:'Videos ganz gesehen'},
-    {t:'Interaktionsrate', w:inter, fmt:x=>pct(x,2), max:10, farbe:'var(--pink)', u:'Likes + Kommentare + Shares'},
-    {t:'Videos gepostet', w:v.length, fmt:zahl, max:Math.max(25*b.tage*(kt==='alle'?1.12:1),1), farbe:'var(--lila)', u:`${zahl(views)} Aufrufe auf diesen Videos`},
+    {t:'Ø Watchtime', f:'watch', fmt:sek, max:15, farbe:'var(--blau)', u:'pro Aufruf', detail:true},
+    {t:'Abschlussrate', f:'abschluss', fmt:pct, max:30, farbe:'var(--gruen)', u:'Videos ganz gesehen', detail:true},
+    {t:'Interaktionsrate', f:'inter', fmt:x=>pct(x,2), max:10, farbe:'var(--pink)', u:'Likes + Kommentare + Shares'},
+    {t:'Videos gepostet', f:'anzahl', fmt:zahl, max:Math.max(25*b.tage*(kt==='alle'?1.12:1),1), farbe:'var(--lila)', u:`${zahl(w.views)} Aufrufe auf diesen Videos`},
   ];
-  document.getElementById('kennzahlen').innerHTML = k.map(x=>`<div class="karte kz"><h3>${x.t}</h3><div class="wert">${x.fmt(x.w)}</div>
-    <div class="bar"><i style="width:${x.w==null?0:Math.min(100,x.w/x.max*100)}%;background:${x.farbe}"></i></div><div class="unter">${x.u}${mitW.length||x.t==='Videos gepostet'?'':' · noch keine Detaildaten'}</div></div>`).join('');
+  document.getElementById('kennzahlen').innerHTML = k.map(x=>{ const a=w[x.f], vor=x.detail&&!wv.mitW?null:wv[x.f];
+    const fehlt = x.detail && !w.mitW ? ' · Watchtime-Details kommen erst, wenn die Videos 1–2 Tage alt sind' : '';
+    return `<div class="karte kz"><h3>${x.t}</h3><div class="wert">${x.fmt(a)}</div>
+    <div class="bar"><i style="width:${a==null?0:Math.min(100,a/x.max*100)}%;background:${x.farbe}"></i></div>${vgl(a,vor,x.fmt)}<div class="unter">${x.u}${fehlt}</div></div>`; }).join('');
 }
 function traffic(b){
   const ids = new Set(D.videos.filter(x=>kontoOk(x.konto)&&inB(x.datum,b)).map(x=>x.id));
@@ -354,14 +389,25 @@ function traffic(b){
     options:{cutout:'62%',scales:{},plugins:{legend:{position:'right',labels:{boxWidth:10,generateLabels:c=>c.data.labels.map((l,i)=>({text:`${l}  ${(e[i][1]/ges*100).toLocaleString('de-DE',{maximumFractionDigits:1})} %`,fillStyle:farben[i],strokeStyle:farben[i],fontColor:'#c9cde0',index:i}))}},
       tooltip:{callbacks:{label:c=>`${c.label}: ${zahl(c.raw)} Aufrufe`}}}}});
 }
+const ALTER_GR = [['Tag 0',0,0],['1–2',1,2],['3–7',3,7],['8–14',8,14],['15–30',15,30],['31+',31,1e9]];
+function alterSummen(b){
+  const g={}, a={};
+  for(const x of D.verkauf_alter){ if(!kontoOk(x.konto)||!inB(x.tag,b)) continue;
+    const t = x.alter_tage ?? 0; const gr = (ALTER_GR.find(([,v,bis])=>t>=v&&t<=bis)||ALTER_GR[0])[0];
+    g[gr]=(g[gr]||0)+x.gmv; a[gr]=(a[gr]||0)+x.artikel; }
+  return {g,a,ges:Object.values(g).reduce((s,x)=>s+x,0)};
+}
 function alter(b){
-  const gr = ['Tag 0','1–2 Tage','3–7 Tage','8+ Tage']; const g={}, a={};
-  for(const x of D.verkauf_alter){ if(kontoOk(x.konto)&&inB(x.tag,b)){ g[x.gruppe]=(g[x.gruppe]||0)+x.gmv; a[x.gruppe]=(a[x.gruppe]||0)+x.artikel; } }
-  const ges = Object.values(g).reduce((s,x)=>s+x,0);
-  zeichne('cAlter',{type:'bar',data:{labels:gr,datasets:[{label:'Umsatz',data:gr.map(x=>g[x]||0),backgroundColor:['#5aa9ff','#a78bfa','#ff5fa2','#f5c451'],borderRadius:8}]},
-    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${eur(c.raw)} · ${zahl(a[c.label]||0)} Artikel`}}},scales:{x:{grid:{display:false}},y:{ticks:{callback:v=>v+' €'}}}}});
-  const alt = (g['3–7 Tage']||0)+(g['8+ Tage']||0);
-  document.getElementById('alterTxt').textContent = ges ? `${(alt/ges*100).toFixed(0)} % des Umsatzes kam aus Videos, die 3 Tage oder älter sind.` : 'Keine Verkäufe mit Video-Zuordnung im Zeitraum.';
+  const gr = ALTER_GR.map(x=>x[0]); const j = alterSummen(b), v = alterSummen(vorBereich(b));
+  zeichne('cAlter',{type:'bar',data:{labels:gr.map(x=>x==='Tag 0'?x:x+' T.'),datasets:[
+      {label:'Zeitraum',data:gr.map(x=>j.g[x]||0),backgroundColor:['#5aa9ff','#a78bfa','#ff5fa2','#f5c451','#3ddc97','#25d0e0'],borderRadius:8},
+      {label:'Vorperiode',data:gr.map(x=>v.g[x]||0),backgroundColor:'#ffffff22',borderRadius:8}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{ const q=c.datasetIndex?v:j, k=gr[c.dataIndex]; return `${c.dataset.label}: ${eur(c.raw)} · ${zahl(q.a[k]||0)} Artikel`; }}}},
+      scales:{x:{grid:{display:false}},y:{ticks:{callback:v=>v+' €'}}}}});
+  const alt = s => gr.slice(2).reduce((t,k)=>t+(s.g[k]||0),0);
+  document.getElementById('alterTxt').textContent = j.ges
+    ? `${(alt(j)/j.ges*100).toFixed(0)} % des Umsatzes kam aus Videos, die 3 Tage oder älter sind${v.ges?` (vorher ${(alt(v)/v.ges*100).toFixed(0)} %)`:''}. Grau = Vorperiode. Antippen zeigt Euro und Artikel.`
+    : 'Keine Verkäufe mit Video-Zuordnung im Zeitraum.';
 }
 function feed(b){
   const l = D.handy.filter(e=>kontoOk(e.konto) && e.art==='verkauf').sort((a,c)=>a.zeit<c.zeit?1:-1).slice(0,30);
@@ -405,7 +451,11 @@ function alles(){
   const b = bereich(zr), tw = tagWerte();
   document.querySelectorAll('#zeitraum button').forEach(x=>x.classList.toggle('an',x.dataset.z===zr));
   document.querySelectorAll('#konto button').forEach(x=>x.classList.toggle('an',x.dataset.k===kt));
-  document.getElementById('stand').textContent = `${b.name} · Daten vom ${D.stand.erzeugt} · aktualisiert sich alle 2 Min.`;
+  const eb = document.getElementById('eigenBox'); eb.hidden = zr!=='eigen';
+  if(zr==='eigen'){ const vI=document.getElementById('von'), bI=document.getElementById('bis');
+    if(document.activeElement!==vI) vI.value=b.von; if(document.activeElement!==bI) bI.value=b.bis; vI.max=bI.max=iso(new Date()); }
+  const vbn = vorBereich(b);
+  document.getElementById('stand').textContent = `${b.name} (Vergleich: ${vbn.von===vbn.bis?tagKurz(vbn.von):tagKurz(vbn.von)+' – '+tagKurz(vbn.bis)}) · Daten vom ${D.stand.erzeugt} · aktualisiert sich alle 2 Min.`;
   kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); topVideos(b);
 }
 
@@ -464,6 +514,8 @@ async function laden(){
 Chart.defaults.color = '#8b92ab'; Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 Chart.defaults.borderColor = '#ffffff0d'; Chart.defaults.plugins.legend.labels.boxWidth = 10;
 document.getElementById('zeitraum').onclick = e=>{ if(e.target.dataset.z){ zr=e.target.dataset.z; schreib('zr',zr); alles(); } };
+for(const id of ['von','bis']){ const el=document.getElementById(id);
+  el.addEventListener('change', ()=>{ if(el.value && el.validity.valid){ schreib(id, el.value); alles(); } }); }
 document.getElementById('konto').onclick = e=>{ if(e.target.dataset.k){ kt=e.target.dataset.k; schreib('kt',kt); alles(); } };
 laden(); setInterval(laden, AKTUALISIEREN_MS);
 setInterval(()=>{ if(D) topTag(tagWerte()); }, 60000);
