@@ -95,6 +95,8 @@ header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18p
 .eintrag .ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:16px}
 .eintrag .t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .eintrag .s{font-size:12px;color:var(--leise);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eintrag .s.bw{white-space:normal;overflow:visible}
+.lohnt-ja{background:#34d39922}.lohnt-vielleicht{background:#f5c45122}.lohnt-nein{background:#64748b22}
 .eintrag .r{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .eintrag .r small{display:block;color:var(--leiser);font-weight:500;font-size:11px}
 .eintrag.neu{animation:neu 2.5s ease}
@@ -182,6 +184,11 @@ td .titel{max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellip
   <section class="grid reihe5" style="margin-top:16px">
     <div class="karte"><h3>Beste Videos im Zeitraum</h3><div style="overflow:auto"><table id="topVideos"></table></div></div>
     <div class="karte"><h3>Kooperationen & Angebote</h3><div class="liste" id="koop"></div></div>
+  </section>
+  <section style="margin-top:16px">
+    <div class="karte"><h3>Kooperations-Briefing <span class="stand" id="briefStand" style="text-transform:none;letter-spacing:0"></span></h3>
+      <div class="stand" id="briefZahlen" style="margin-bottom:10px"></div>
+      <div class="liste" id="brief" style="max-height:620px"></div></div>
   </section>
 </div>
 <div class="toast" id="toast"></div>
@@ -424,6 +431,20 @@ function koop(){
   document.getElementById('koop').innerHTML = l.length ? l.map(e=>`<div class="eintrag"><div class="ico" style="background:${e.art==='angebot'?'#f5c45122':'#a78bfa22'}">${e.art==='angebot'?'🏷️':'🤝'}</div>
     <div><div class="t">${esc(e.titel)}</div><div class="s">${e.art==='angebot'?'Angebot':'Kooperationsanfrage'}${(e.text||'').startsWith('(Agentur)')?' · Agentur':''}${e.produkte?' · '+esc(e.produkte):''}</div></div><div class="r"><small>${NAME[e.konto]}<br>${tagKurz(e.zeit.slice(0,10))}</small></div></div>`).join('') : '<div class="leer">Keine Anfragen</div>';
 }
+function briefing(){
+  const B = D.kooperationen, el = document.getElementById('brief');
+  if(!B){ el.innerHTML='<div class="leer">Noch kein Briefing</div>'; return; }
+  document.getElementById('briefStand').textContent = `· ${B.erzeugt} · Bewertung: ${B.quelle}`;
+  const z = B.zahlen||{}, vb = B.vitabay||{};
+  document.getElementById('briefZahlen').innerHTML = KONTEN.filter(k=>z[k]).map(k=>`${NAME[k]}: ${eur(z[k].gmv_video)} GMV / ${eur(z[k].provision_video)} Provision je Video · Vitabay ${vb[k]?vb[k].videos+' Videos → '+eur(vb[k].gmv):'–'}`).join(' &nbsp;|&nbsp; ');
+  const l = (B.eintraege||[]).filter(e=>kontoOk(e.konto));
+  const ICO = {ja:'✅', vielleicht:'🤔', nein:'✖️'};
+  el.innerHTML = (l.length ? l.map(e=>`<div class="eintrag"><div class="ico lohnt-${e.lohnt}">${ICO[e.lohnt]||'•'}</div>
+    <div><div class="t">${e.rang}. ${esc(e.absender)} <small style="color:var(--leise);font-weight:500">· ${esc(e.art)}${e.neu?' · 🆕':' · seit '+tagKurz(e.seit)}</small></div>
+    <div class="s bw">${esc(e.begruendung)}${e.bedingungen?'<br>'+esc(e.bedingungen):''}${e.frist?'<br>⏰ '+esc(e.frist):''}</div></div>
+    <div class="r"><small>${NAME[e.konto]||e.konto}</small></div></div>`).join('') : '<div class="leer">Keine offenen Angebote</div>')
+    + ((B.aussortiert||[]).length ? `<div class="stand" style="margin-top:6px">Aussortiert (NEM): ${(B.aussortiert).map(a=>esc(a.absender)).join(', ')}</div>` : '');
+}
 function topVideos(b){
   const v = D.videos.filter(x=>kontoOk(x.konto) && !x.geplant);
   // Verkäufe im Zeitraum je Video (verkauf_alter), sonst Aufrufe
@@ -456,7 +477,7 @@ function alles(){
     if(document.activeElement!==vI) vI.value=b.von; if(document.activeElement!==bI) bI.value=b.bis; vI.max=bI.max=iso(new Date()); }
   const vbn = vorBereich(b);
   document.getElementById('stand').textContent = `${b.name} (Vergleich: ${vbn.von===vbn.bis?tagKurz(vbn.von):tagKurz(vbn.von)+' – '+tagKurz(vbn.bis)}) · Daten vom ${D.stand.erzeugt} · aktualisiert sich alle 2 Min.`;
-  kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); topVideos(b);
+  kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); briefing(); topVideos(b);
 }
 
 /* ---------- Laden (verschlüsselt online, offen lokal) ---------- */
