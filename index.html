@@ -186,6 +186,9 @@ td .titel{max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellip
     <div class="karte"><h3>Kooperationen & Angebote</h3><div class="liste" id="koop"></div></div>
   </section>
   <section style="margin-top:16px">
+    <div class="karte"><h3>Top 10 nach Aufrufen <span class="stand" style="text-transform:none;letter-spacing:0">(im Zeitraum gepostet, antippen öffnet TikTok)</span></h3><div style="overflow:auto"><table id="top10"></table></div></div>
+  </section>
+  <section style="margin-top:16px">
     <div class="karte"><h3>Kooperations-Briefing <span class="stand" id="briefStand" style="text-transform:none;letter-spacing:0"></span></h3>
       <div class="stand" id="briefZahlen" style="margin-bottom:10px"></div>
       <div class="liste" id="brief" style="max-height:620px"></div></div>
@@ -461,6 +464,14 @@ function topVideos(b){
       <td class="n" data-l="Umsatz">${eur(x.gmv)}</td><td class="n" data-l="Artikel">${zahl(x.artikel)}</td><td class="n" data-l="Aufrufe">${zahl(x.views)}</td><td class="n" data-l="Watchtime">${x.w==null?'–':x.w.toLocaleString('de-DE',{maximumFractionDigits:1})+' s'}</td></tr>`).join('')
      : '<tr><td colspan="7" class="leer">Keine Videos im Zeitraum</td></tr>');
 }
+function top10(b){
+  const v = D.videos.filter(x=>kontoOk(x.konto) && !x.geplant && inB(x.datum,b) && (x.views||0)>0)
+    .sort((a,c)=>(c.views||0)-(a.views||0)).slice(0,10);
+  document.getElementById('top10').innerHTML = `<tr><th class="n">#</th><th>Video</th><th>Konto</th><th>Gepostet</th><th class="n">Aufrufe</th><th class="n">Likes</th><th class="n">Umsatz</th><th class="n">Watchtime</th></tr>` +
+    (v.length ? v.map((x,i)=>`<tr><td class="n">${i+1}</td><td><a href="https://m.tiktok.com/v/${esc(x.id)}.html" target="_blank" rel="noopener" style="color:inherit"><span class="titel" title="${esc(x.titel)}">${esc(x.titel)}</span></a></td><td data-l="Konto"><span class="dot" style="background:${FARBE[x.konto]}"></span>${NAME[x.konto]}</td><td data-l="Gepostet">${tagKurz(String(x.datum).slice(0,10))}</td>
+      <td class="n" data-l="Aufrufe"><b>${zahl(x.views)}</b></td><td class="n" data-l="Likes">${zahl(x.likes)}</td><td class="n" data-l="Umsatz">${eur(x.gmv)}</td><td class="n" data-l="Watchtime">${x.wiedergabe_s==null?'–':x.wiedergabe_s.toLocaleString('de-DE',{maximumFractionDigits:1})+' s'}</td></tr>`).join('')
+     : '<tr><td colspan="8" class="leer">Keine Videos im Zeitraum</td></tr>');
+}
 function zeichne(id, cfg){
   cfg.type ??= 'bar';
   cfg.options = Object.assign({responsive:true,maintainAspectRatio:false,animation:{duration:600},interaction:{mode:'index',intersect:false}}, cfg.options);
@@ -477,7 +488,7 @@ function alles(){
     if(document.activeElement!==vI) vI.value=b.von; if(document.activeElement!==bI) bI.value=b.bis; vI.max=bI.max=iso(new Date()); }
   const vbn = vorBereich(b);
   document.getElementById('stand').textContent = `${b.name} (Vergleich: ${vbn.von===vbn.bis?tagKurz(vbn.von):tagKurz(vbn.von)+' – '+tagKurz(vbn.bis)}) · Daten vom ${D.stand.erzeugt} · aktualisiert sich alle 2 Min.`;
-  kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); briefing(); topVideos(b);
+  kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); briefing(); topVideos(b); top10(b);
 }
 
 /* ---------- Laden (verschlüsselt online, offen lokal) ---------- */
