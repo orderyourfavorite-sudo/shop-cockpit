@@ -182,11 +182,8 @@ td .titel{max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellip
   </section>
 
   <section class="grid reihe5" style="margin-top:16px">
-    <div class="karte"><h3>Beste Videos im Zeitraum</h3><div style="overflow:auto"><table id="topVideos"></table></div></div>
+    <div class="karte"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">Beste Videos im Zeitraum <span class="schalter" id="sortVideos"><button data-v="gmv">Umsatz</button><button data-v="views">Aufrufe</button></span></h3><div style="overflow:auto"><table id="topVideos"></table></div></div>
     <div class="karte"><h3>Kooperationen & Angebote</h3><div class="liste" id="koop"></div></div>
-  </section>
-  <section style="margin-top:16px">
-    <div class="karte"><h3>Top 10 nach Aufrufen <span class="stand" style="text-transform:none;letter-spacing:0">(im Zeitraum gepostet, antippen öffnet TikTok)</span></h3><div style="overflow:auto"><table id="top10"></table></div></div>
   </section>
   <section style="margin-top:16px">
     <div class="karte"><h3>Kooperations-Briefing <span class="stand" id="briefStand" style="text-transform:none;letter-spacing:0"></span></h3>
@@ -449,29 +446,32 @@ function briefing(){
     + ((B.aussortiert||[]).length ? `<div class="stand" style="margin-top:6px">Aussortiert (NEM): ${(B.aussortiert).map(a=>esc(a.absender)).join(', ')}</div>` : '');
 }
 function topVideos(b){
+  const sort = lies('sortVideos','gmv');
+  document.querySelectorAll('#sortVideos button').forEach(x=>x.classList.toggle('an', x.dataset.v===sort));
   const v = D.videos.filter(x=>kontoOk(x.konto) && !x.geplant);
-  // Verkäufe im Zeitraum je Video (verkauf_alter), sonst Aufrufe
-  const vk = {}; for(const x of D.verkauf_alter){ if(kontoOk(x.konto)&&inB(x.tag,b)){ const k=x.konto+'|'+x.titel.slice(0,25); (vk[k] ??= {gmv:0,artikel:0,titel:x.titel,konto:x.konto,gepostet:x.gepostet}); vk[k].gmv+=x.gmv; vk[k].artikel+=x.artikel; } }
-  let zeilen = Object.values(vk).sort((a,c)=>c.gmv-a.gmv).slice(0,8).map(x=>{
-    const m = v.find(y=>y.konto===x.konto && (y.titel||'').slice(0,25)===x.titel.slice(0,25));
-    return {titel:x.titel, konto:x.konto, gepostet:x.gepostet, gmv:x.gmv, artikel:x.artikel, views:m?.views, w:m?.wiedergabe_s};
-  });
-  let kopf = 'Umsatz';
-  if(!zeilen.length){ kopf='Aufrufe';
-    zeilen = v.filter(x=>inB(x.datum,b)).sort((a,c)=>(c.views||0)-(a.views||0)).slice(0,8).map(x=>({titel:x.titel,konto:x.konto,gepostet:x.datum,gmv:x.gmv,artikel:x.artikel,views:x.views,w:x.wiedergabe_s})); }
-  document.getElementById('topVideos').innerHTML = `<tr><th>Video</th><th>Konto</th><th>Gepostet</th><th class="n">Umsatz</th><th class="n">Artikel</th><th class="n">Aufrufe</th><th class="n">Watchtime</th></tr>` +
-    (zeilen.length ? zeilen.map(x=>`<tr><td><span class="titel" title="${esc(x.titel)}">${esc(x.titel)}</span></td><td data-l="Konto"><span class="dot" style="background:${FARBE[x.konto]}"></span>${NAME[x.konto]}</td><td data-l="Gepostet">${tagKurz(String(x.gepostet).slice(0,10))}</td>
+  const kaputt = t => /^\d{1,2}\. \S+ \d{4} GMT/.test(t||'');
+  // Umsatz im Zeitraum je Video (verkauf_alter)
+  const vk = {}; for(const x of D.verkauf_alter){ if(kontoOk(x.konto)&&inB(x.tag,b)&&!kaputt(x.titel)){ const k=x.konto+'|'+x.titel.slice(0,25)+'|'+String(x.gepostet).slice(0,10); (vk[k] ??= {gmv:0,artikel:0,titel:x.titel,konto:x.konto,gepostet:x.gepostet}); vk[k].gmv+=x.gmv; vk[k].artikel+=x.artikel; } }
+  // passendes Video: gleiches Konto, gleicher Textanfang, gleicher Tag; bei mehreren das mit den meisten Aufrufen
+  const finde = x => { const p=x.titel.slice(0,25), t=String(x.gepostet).slice(0,10);
+    const k = v.filter(y=>y.konto===x.konto && (y.titel||'').slice(0,25)===p);
+    const g = k.filter(y=>y.datum===t); return (g.length?g:k).sort((a,c)=>(c.views||0)-(a.views||0))[0]; };
+  let zeilen;
+  if(sort==='views'){
+    const zu = y => Object.values(vk).filter(x=>finde(x)===y), gmvVon = y => zu(y).reduce((s,x)=>s+x.gmv,0), artVon = y => zu(y).reduce((s,x)=>s+x.artikel,0);
+    zeilen = v.filter(x=>inB(x.datum,b) && (x.views||0)>0).sort((a,c)=>(c.views||0)-(a.views||0)).slice(0,10)
+      .map(x=>({id:x.id,titel:x.titel,konto:x.konto,gepostet:x.datum,gmv:gmvVon(x),artikel:artVon(x),views:x.views,w:x.wiedergabe_s}));
+  } else {
+    zeilen = Object.values(vk).sort((a,c)=>c.gmv-a.gmv).slice(0,10).map(x=>{ const m=finde(x);
+      return {id:m?.id,titel:x.titel, konto:x.konto, gepostet:x.gepostet, gmv:x.gmv, artikel:x.artikel, views:m?.views, w:m?.wiedergabe_s}; });
+  }
+  const link = x => x.id ? `<a href="https://m.tiktok.com/v/${esc(x.id)}.html" target="_blank" rel="noopener" style="color:inherit">${esc(x.titel)}</a>` : esc(x.titel);
+  document.getElementById('topVideos').innerHTML = `<tr><th class="n">#</th><th>Video</th><th>Konto</th><th>Gepostet</th><th class="n">Umsatz</th><th class="n">Artikel</th><th class="n">Aufrufe</th><th class="n">Watchtime</th></tr>` +
+    (zeilen.length ? zeilen.map((x,i)=>`<tr><td class="n">${i+1}</td><td><span class="titel" title="${esc(x.titel)}">${link(x)}</span></td><td data-l="Konto"><span class="dot" style="background:${FARBE[x.konto]}"></span>${NAME[x.konto]}</td><td data-l="Gepostet">${tagKurz(String(x.gepostet).slice(0,10))}</td>
       <td class="n" data-l="Umsatz">${eur(x.gmv)}</td><td class="n" data-l="Artikel">${zahl(x.artikel)}</td><td class="n" data-l="Aufrufe">${zahl(x.views)}</td><td class="n" data-l="Watchtime">${x.w==null?'–':x.w.toLocaleString('de-DE',{maximumFractionDigits:1})+' s'}</td></tr>`).join('')
-     : '<tr><td colspan="7" class="leer">Keine Videos im Zeitraum</td></tr>');
-}
-function top10(b){
-  const v = D.videos.filter(x=>kontoOk(x.konto) && !x.geplant && inB(x.datum,b) && (x.views||0)>0)
-    .sort((a,c)=>(c.views||0)-(a.views||0)).slice(0,10);
-  document.getElementById('top10').innerHTML = `<tr><th class="n">#</th><th>Video</th><th>Konto</th><th>Gepostet</th><th class="n">Aufrufe</th><th class="n">Likes</th><th class="n">Umsatz</th><th class="n">Watchtime</th></tr>` +
-    (v.length ? v.map((x,i)=>`<tr><td class="n">${i+1}</td><td><a href="https://m.tiktok.com/v/${esc(x.id)}.html" target="_blank" rel="noopener" style="color:inherit"><span class="titel" title="${esc(x.titel)}">${esc(x.titel)}</span></a></td><td data-l="Konto"><span class="dot" style="background:${FARBE[x.konto]}"></span>${NAME[x.konto]}</td><td data-l="Gepostet">${tagKurz(String(x.datum).slice(0,10))}</td>
-      <td class="n" data-l="Aufrufe"><b>${zahl(x.views)}</b></td><td class="n" data-l="Likes">${zahl(x.likes)}</td><td class="n" data-l="Umsatz">${eur(x.gmv)}</td><td class="n" data-l="Watchtime">${x.wiedergabe_s==null?'–':x.wiedergabe_s.toLocaleString('de-DE',{maximumFractionDigits:1})+' s'}</td></tr>`).join('')
      : '<tr><td colspan="8" class="leer">Keine Videos im Zeitraum</td></tr>');
 }
+document.addEventListener('click', e=>{ const t=e.target.closest('#sortVideos button'); if(t){ schreib('sortVideos', t.dataset.v); alles(); } });
 function zeichne(id, cfg){
   cfg.type ??= 'bar';
   cfg.options = Object.assign({responsive:true,maintainAspectRatio:false,animation:{duration:600},interaction:{mode:'index',intersect:false}}, cfg.options);
@@ -488,7 +488,7 @@ function alles(){
     if(document.activeElement!==vI) vI.value=b.von; if(document.activeElement!==bI) bI.value=b.bis; vI.max=bI.max=iso(new Date()); }
   const vbn = vorBereich(b);
   document.getElementById('stand').textContent = `${b.name} (Vergleich: ${vbn.von===vbn.bis?tagKurz(vbn.von):tagKurz(vbn.von)+' – '+tagKurz(vbn.bis)}) · Daten vom ${D.stand.erzeugt} · aktualisiert sich alle 2 Min.`;
-  kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); briefing(); topVideos(b); top10(b);
+  kpis(b,tw); kpis2(b,tw); topTag(tw); tageChart(b,tw); kennzahlen(b); traffic(b); alter(b); feed(b); koop(); briefing(); topVideos(b);
 }
 
 /* ---------- Laden (verschlüsselt online, offen lokal) ---------- */
